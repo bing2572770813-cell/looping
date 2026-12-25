@@ -9,7 +9,6 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,8 +25,11 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Run tests
+      - name: Lint & Security Checks
+        run: npm run lint
+
+      - name: Run unit & integration tests
         run: npm test
 
-      - name: Build application
+      - name: Build production bundle
         run: npm run build

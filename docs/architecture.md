@@ -1,136 +1,166 @@
-# System Architecture & Design
+# Looping Toolbox — System Architecture & Design
 
-## 1. High-Level Architecture
+> **Document Status**: Approved (v1.0)
+> **SDLC Phase**: 2 — System Architecture & Design
+> **Product**: Looping Toolbox — Privacy-First Developer & Productivity Micro-Tools Suite
 
-**Looping** follows a clean, single-repository full-stack architecture with a **shared pure-TypeScript domain layer** consumed by both the React frontend and the Express backend.
+---
+
+## 1. Architectural Overview
+
+Looping Toolbox is a **100% client-side Single-Page Application (SPA)** built with React 19, TypeScript 5, and Vite 6. All parsing, formatting, encoding, diffing, and UUID generation run synchronously or debounced inside the user's browser memory with **zero backend services** and **zero outbound data requests**.
 
 ```text
-+---------------------------------------------------------------+
-|                    Browser (React 19 SPA)                     |
-|  App.tsx -> StatsGrid | FilterBar | LoopCard | LoopModal      |
-|  api.ts (typed fetch client) + src/shared/* (pure domain)     |
-+------------------------------+--------------------------------+
-                               | HTTP / JSON (/api/*)
-                               v
-+---------------------------------------------------------------+
-|               Express REST API (server/app.ts)                |
-|  Security Headers -> JSON Limit (32kb) -> Route Validation    |
-|  src/shared/validation.ts + src/shared/streaks.ts             |
-+------------------------------+--------------------------------+
-                               | Async serialized writes
-                               v
-+---------------------------------------------------------------+
-|              Atomic JSON Store (server/store.ts)              |
-|  In-memory cache + writeQueue -> temp file (0600) -> rename   |
-|  Persisted file: data/loops.json (configurable via DATA_FILE) |
-+---------------------------------------------------------------+
++-----------------------------------------------------------------------+
+|                        Browser (100% Local)                           |
+|                                                                       |
+|  +-----------------------+    +------------------------------------+  |
+|  |   Workbench Shell     |    |         Modular Tool Registry      |  |
+|  |  - Header & Theme     |--->|  src/registry/toolRegistry.ts      |  |
+|  |  - Sidebar & Cmd+K    |    |  - Metadata, categories, keywords  |  |
+|  |  - Pinned Favorites   |    |  - React.lazy() tool components    |  |
+|  |  - LiveAnnouncer      |    +-----------------+------------------+  |
+|  +-----------+-----------+                      |                     |
+|              |                                  v                     |
+|              |                    +--------------------------------+  |
+|              |                    |      Tool UI Components        |  |
+|              v                    |  src/tools/*.tsx               |  |
+|  +-----------------------+        |  - Debounced inputs (150ms)    |  |
+|  |  localStorage State   |        |  - Sample data loader          |  |
+|  |  - looping.theme      |        |  - One-click CopyButton        |  |
+|  |  - looping.pinned     |        +---------------+----------------+  |
+|  |  - looping.activeTool |                        |                   |
+|  +-----------------------+                        v                   |
+|                                   +--------------------------------+  |
+|                                   |   Pure Domain Utility Layer    |  |
+|                                   |  src/utils/{json,regex,        |  |
+|                                   |            encoding,text}.ts   |  |
+|                                   |  - Framework-agnostic          |  |
+|                                   |  - 100% unit-testable          |  |
+|                                   +--------------------------------+  |
++-----------------------------------------------------------------------+
 ```
 
-In development, Vite (`:5173`) proxies `/api/*` requests to Express (`:3001`). In production, Express serves both `/api/*` and the compiled SPA bundle from `dist/client`.
+---
 
 ## 2. Technology Stack
 
 | Layer | Technology | Rationale |
 | --- | --- | --- |
-| **Frontend** | React 19, TypeScript, Vite 6, custom CSS | Fast HMR and production builds, zero runtime CSS-in-JS or UI framework bloat, full control over accessibility and layout. |
-| **Backend** | Node.js (>=20), Express 4, TypeScript | Minimal, predictable HTTP server with straightforward middleware composition and zero ORM overhead. |
-| **Shared Domain** | Pure ESM TypeScript (`src/shared/`) | Single source of truth for types, validation, streak math, and filtering across client and server. |
-| **Persistence** | Local JSON file via `node:fs/promises` | Zero external database setup; human-inspectable storage with atomic write guarantees. |
-| **Testing & CI** | Vitest 3, Supertest, Testing Library, jsdom, GitHub Actions | Unified fast test runner for unit, API integration, and accessible DOM component tests. |
+| **UI Framework** | React 19 + TypeScript 5 (strict mode) | Safe declarative rendering (auto-escaped JSX prevents XSS), strong static typing, and `React.lazy` code splitting. |
+| **Build & Dev Server** | Vite 6 | Fast HMR, modern ES2022 builds, automatic per-tool chunk splitting. |
+| **Styling** | Semantic CSS Custom Properties (`src/styles.css`) | Zero runtime CSS-in-JS overhead, instant light/dark theme switching via `data-theme`, deterministic WCAG 2.2 AA contrast tokens. |
+| **Testing** | Vitest 3 + React Testing Library + jsdom | Fast unit testing for pure utility modules and accessibility-first component/integration testing for UI workflows. |
+| **Static Security Lint** | TypeScript (`--noEmit`) + `scripts/lint-security.mjs` | Verifies strict type safety and blocks forbidden APIs (`innerHTML`, `dangerouslySetInnerHTML`, `eval`, `new Function`, `fetch`). |
 
-## 3. Data Model
+Production runtime dependencies are intentionally limited to **`react`** and **`react-dom`** only—minimizing supply-chain surface area.
 
-### `Loop` Entity (`src/shared/types.ts`)
+---
 
-| Field | Type | Constraints / Notes |
-| --- | --- | --- |
-| `id` | `string` | Server-generated UUID (`crypto.randomUUID()`), validated against `/^[a-zA-Z0-9_-]{1,64}$/`. |
-| `title` | `string` | Required, 1–120 chars, trimmed with control chars stripped and whitespace collapsed. |
-| `description` | `string` | Optional (default `""`), 0–500 chars, trimmed with non-printable control chars stripped. |
-| `category` | `LoopCategory` | Enum: `'engineering' \| 'focus' \| 'health' \| 'learning' \| 'operations' \| 'personal'`. |
-| `cadence` | `LoopCadence` | Enum: `'daily' \| 'weekdays' \| 'weekly'`. |
-| `priority` | `LoopPriority` | Enum: `'high' \| 'medium' \| 'low'`. |
-| `checkIns` | `string[]` | Sorted, deduplicated ISO calendar dates (`YYYY-MM-DD`). |
-| `archived` | `boolean` | Soft-archive flag (`false` by default). |
-| `createdAt` | `string` | ISO-8601 UTC timestamp set on creation. |
-| `updatedAt` | `string` | ISO-8601 UTC timestamp updated on edit, archive, or check-in toggle. |
+## 3. Modular Tool Registry Pattern
 
-### Persisted File Schema (`data/loops.json`)
+To keep the workbench extensible and decoupled, every micro-tool is registered declaratively in `src/registry/toolRegistry.ts` as a `ToolDefinition`:
 
-```json
-{
-  "version": 1,
-  "loops": [
-    {
-      "id": "loop-deep-work",
-      "title": "Deep Work Focus Block",
-      "description": "90 minutes of uninterrupted architecture or coding work before checking chat.",
-      "category": "focus",
-      "cadence": "weekdays",
-      "priority": "high",
-      "checkIns": ["2026-12-23", "2026-12-24"],
-      "archived": false,
-      "createdAt": "2026-12-24T08:00:00.000Z",
-      "updatedAt": "2026-12-24T08:00:00.000Z"
-    }
-  ]
+```ts
+export interface ToolDefinition {
+  id: ToolId;
+  name: string;
+  shortName: string;
+  category: ToolCategory;
+  description: string;
+  keywords: readonly string[];
+  badge: string;
+  component: LazyExoticComponent<ComponentType<ToolProps>>;
 }
 ```
 
-### Derived `LoopStats` Summary
+### Registered Tools (8 Micro-Tools across 4 Categories)
+1. **JSON & Data**
+   - `json-formatter-diff`: JSON Formatter, Validator & Diff (FR-01)
+2. **Patterns**
+   - `regex-tester`: Regex Tester with ReDoS Guard & Presets (FR-02)
+3. **Encoding & Time**
+   - `base64-url-codec`: UTF-8 Base64 & URL Encoder/Decoder (FR-03)
+   - `timestamp-converter`: Unix Timestamp ↔ ISO/Local Date Converter (FR-03)
+   - `jwt-decoder`: Client-Side JWT Header/Payload Decoder (FR-03)
+4. **Text & Utilities**
+   - `case-converter`: Naming & Case Converter (FR-04)
+   - `text-diff-counter`: Line-by-Line Text Diff & Word/Char/Byte Counter (FR-04)
+   - `uuid-generator`: Crypto-Secure UUID v4 Generator (FR-04)
 
-Computed deterministically by `computeSummaryStats(loops, referenceDate)`:
-- `totalActive`: count of non-archived loops.
-- `completedCurrentPeriod`: count of active loops completed for `referenceDate` (or its ISO week for `weekly` loops).
-- `completionPercentage`: `Math.round((completedCurrentPeriod / totalActive) * 100)` (or `0` when empty).
-- `bestCurrentStreak`: highest `calculateCurrentStreak` across active loops.
-- `totalCheckIns`: sum of `checkIns.length` across all loops.
-- `archivedCount`: count of archived loops.
+Adding a new micro-tool requires only: (1) pure logic in `src/utils/`, (2) a React component in `src/tools/`, and (3) a single registry entry in `src/registry/toolRegistry.ts`. The sidebar, search index, pinning, and lazy-loading work automatically.
 
-## 4. REST API Contract
+---
 
-All endpoints return JSON. Error responses use `{ "error": "<human-readable message>" }`.
+## 4. State Management & Persistence (`localStorage`)
 
-| Method | Endpoint | Request Body / Query | Success Response | Error Codes |
-| --- | --- | --- | --- | --- |
-| `GET` | `/api/health` | — | `200` `{ status: "ok", timestamp }` | — |
-| `GET` | `/api/loops` | Query: `search`, `status` (`active\|completed\|pending\|archived\|all`), `category`, `priority`, `sort` (`priority\|streak\|updated\|title\|created`), `date` (`YYYY-MM-DD`) | `200` `{ loops, stats, referenceDate }` | `400` invalid query param |
-| `GET` | `/api/loops/:id` | Path: `id` | `200` `{ loop }` | `400` invalid ID, `404` not found |
-| `POST` | `/api/loops` | Body: `{ title, description?, category?, cadence?, priority? }` | `201` `{ loop }` | `400` validation / JSON error, `413` payload > 32 KB |
-| `PATCH` | `/api/loops/:id` | Body: partial `{ title?, description?, category?, cadence?, priority?, archived? }` (at least 1 field) | `200` `{ loop }` | `400`, `404`, `413` |
-| `POST` | `/api/loops/:id/toggle` | Body (optional): `{ date?: "YYYY-MM-DD" }` (defaults to server local date) | `200` `{ loop, completed, referenceDate }` | `400`, `404`, `413` |
-| `DELETE` | `/api/loops/:id` | Path: `id` | `200` `{ deleted: true, id }` | `400`, `404` |
+Only lightweight user preferences are persisted in `localStorage` via a resilient `useLocalStorage` hook (which safely handles storage unavailability, quota errors, and corrupted JSON):
 
-Unknown `/api/*` paths return `404 { "error": "API endpoint not found." }`.
+| Storage Key | Type | Purpose |
+| --- | --- | --- |
+| `looping.toolbox.theme` | `'light' \| 'dark'` | Persists user theme preference; initializes from `window.matchMedia('(prefers-color-scheme: dark)')` when unset. |
+| `looping.toolbox.pinned` | `ToolId[]` | Persists the user's favorite/pinned tools displayed at the top of the sidebar. |
+| `looping.toolbox.activeTool` | `ToolId` | Restores the last active tool across page reloads. |
 
-## 5. State & Persistence Design
+**Privacy Design Decision**: User tool inputs (JSON payloads, JWTs, regex test strings, text diffs) are **intentionally NOT persisted** to `localStorage` or `sessionStorage`, ensuring sensitive data disappears immediately when the tab closes.
 
-### Backend Persistence (`server/store.ts`)
-- **In-Memory Cache**: `LoopStore.init()` loads `data/loops.json` once into memory; reads return defensive shallow copies (`{ ...loop, checkIns: [...loop.checkIns] }`) to prevent accidental shared-reference mutation.
-- **Serialized Write Queue**: Mutations chain onto `this.writeQueue` so concurrent HTTP requests never interleave file writes or clobber newer state.
-- **Atomic Replacement**: Each `persist()` writes a full JSON snapshot to a unique temporary file (`<filePath>.<pid>.<random>.tmp`) with mode `0o600`, then atomically replaces the target file via `fs.rename()`. This prevents partial/corrupted JSON files on crash or power loss.
-- **First-Run Seeding**: On `ENOENT`, `LoopStore` initializes 5 sample loops (unless `SEED_DATA=false`) and persists the file immediately.
-- **Runtime Configuration (`server/index.ts`)**: Configured via `PORT` (default `3001`), `HOST` (default `0.0.0.0`), `DATA_FILE` (default `data/loops.json`), and `SEED_DATA` (default `true`). Handles `SIGINT`/`SIGTERM` for graceful shutdown.
+---
 
-### Frontend State Management (`src/client/App.tsx`)
-- **Single Source of Truth**: Fetches all loops once on mount (`GET /api/loops?status=all&date=<localIsoDate>`) using the browser's local calendar date as `referenceDate` so check-ins align with the user's timezone.
-- **Derived View State**: `stats` and `visibleLoops` are derived synchronously via `useMemo` using the shared `computeSummaryStats` and `filterAndSortLoops` helpers—guaranteeing exact parity with server-side logic and instant filter/search feedback.
-- **Server-Confirmed Mutations**: Create, edit, toggle, archive, and delete mutations lock only the affected item (`busyId`) or modal submit button (`submittingModal`), update `allLoops` from the authoritative server response, and announce outcomes via the live status toast.
+## 5. Key Cross-Cutting Design Decisions
 
-## 6. Cross-Cutting Design Decisions
+### 5.1 Security & Privacy
+- **Zero Network Exfiltration**: No `fetch`, `XMLHttpRequest`, or external script/font CDNs. Static check in `scripts/lint-security.mjs` fails CI if `fetch(` or dangerous DOM APIs appear in `src/`.
+- **Strict XSS Prevention**: All highlighted regex matches, diff lines, and decoded JWT/JSON outputs are rendered as React text nodes (`<span>`, `<mark>`, `<code>`), never HTML strings.
+- **ReDoS Protection (`src/utils/regex.ts`)**:
+  1. Maximum pattern length (`500` chars) and test input length (`100,000` chars).
+  2. Static AST/heuristic detector rejecting nested quantifiers (e.g., `(a+)+`, `(a*)*`, `(\w+)+`) and overlapping quantified alternations (e.g., `(a|a)+`, `(a|aa)+`) before `new RegExp()` execution.
+  3. Stepwise `exec()` loop with a `100ms` execution time budget, `2,000` max match cap, and explicit `lastIndex++` advance on zero-length matches to eliminate infinite loops.
+- **JWT Safety Boundary**: The JWT Decoder displays an unmissable warning banner (`role="note"`) clarifying that decoding is 100% local and cryptographic signatures are **not** verified.
 
-### Security
-- **Defense-in-Depth Headers**: Every response disables `x-powered-by` and sets `Content-Security-Policy` (`default-src 'self'`, `script-src 'self'`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
-- **Strict Input Boundaries**: `express.json({ limit: '32kb' })` prevents memory exhaustion; `src/shared/validation.ts` enforces allowlists for all enums, real calendar-date checks (rejecting e.g. `2026-02-30`), ID regex validation, and control-character stripping.
-- **Safe Error Handling**: Centralized Express error middleware catches malformed JSON (`400`), oversized payloads (`413`), and unexpected errors (`500` generic message) without exposing stack traces.
+### 5.2 Accessibility (WCAG 2.2 AA)
+- **Landmarks**: `<header>`, `<nav aria-label="Tool navigation">`, `<main id="main-content">`, plus a visually hidden skip link that reveals on focus.
+- **Global Live Region**: `LiveAnnouncer` renders a polite `aria-live="polite"` status region so clipboard copies, sample loads, and pin toggles are announced cleanly to screen readers.
+- **Keyboard Shortcuts**: `Cmd/Ctrl+K` focuses the sidebar search input; `Escape` clears active search or closes the mobile navigation drawer.
+- **Verified Contrast Tokens**: Both light and dark CSS variable palettes are chosen to exceed 4.5:1 contrast for body/secondary text and >= 3:1 for borders and focus rings (`:focus-visible`).
 
-### Accessibility (a11y)
-- **Landmarks & Navigation**: `<header>`, `<main id="main-content">`, `<footer>`, and a `.skip-link` anchor for keyboard users.
-- **Accessible Dialog (`LoopModal.tsx`)**: Uses `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, initial focus placement on the title input, Escape-key dismissal, backdrop click dismissal, and explicit `<label htmlFor>` bindings.
-- **Status & Progress Semantics**: `StatsGrid` and `LoopCard` expose completion bars via `role="progressbar"` with `aria-valuenow`/`aria-valuemin`/`aria-valuemax`; `App.tsx` announces mutation results in a polite `role="status"` live region and surfaces network errors in a `role="alert"` banner with a Retry action.
-- **Reduced Motion**: `styles.css` disables transitions/animations under `@media (prefers-reduced-motion: reduce)`.
+### 5.3 Performance
+- **Debouncing (`useDebouncedValue`)**: Heavy transforms (JSON formatting/diffing, regex matching, line-by-line diff) debounce input changes by `150ms`.
+- **Code Splitting**: Each tool component is wrapped in `React.lazy`, splitting tool code into small on-demand chunks while keeping the workbench shell instant to render.
+- **Bounded Diffing**: Line-by-line LCS diff caps matrix size gracefully for very large inputs with a clear notice so memory stays bounded.
 
-### Performance
-- **Zero Heavy UI Dependencies**: Only `react` and `react-dom` ship to the client (~77 kB gzipped JS, ~3 kB gzipped CSS).
-- **O(n) Pure Streak & Filter Computations**: Streak calculations use `Set` lookups over ISO dates/weeks and UTC date arithmetic (`Date.UTC`) to avoid DST bugs and keep rendering fast.
-- **Minimal Network Traffic**: Filtering, searching, and sorting operate locally on cached state after the initial fetch; only mutations hit the REST API.
+---
+
+## 6. Directory Structure
+
+```text
+src/
+├── main.tsx                     # Application bootstrap
+├── App.tsx                      # Workbench layout, theme, keyboard shortcuts, live announcements
+├── styles.css                   # Theme tokens, WCAG AA contrast, responsive layout
+├── types/tool.ts                # Shared TypeScript interfaces
+├── hooks/
+│   ├── useDebouncedValue.ts     # Performance debouncing hook
+│   ├── useLocalStorage.ts       # Safe JSON localStorage hook
+│   └── useClipboard.ts          # Clipboard write with fallback + announcer callback
+├── utils/
+│   ├── json.ts                  # JSON format, minify, line/col error parser, JSON diff
+│   ├── regex.ts                 # ReDoS guard, safe regex runner, highlight segments, presets
+│   ├── encoding.ts              # UTF-8 Base64, URL codec, Unix/ISO timestamp, JWT decoder
+│   └── text.ts                  # Case/naming converters, LCS line diff, text stats, UUID v4
+├── registry/toolRegistry.ts     # Central modular tool registry
+├── components/
+│   ├── Header.tsx               # Top bar, mobile menu button, privacy indicator, theme toggle
+│   ├── Sidebar.tsx              # Quick search (Cmd/Ctrl+K), pinned favorites, categorized list
+│   ├── ToolShell.tsx            # Uniform tool header (title, description, pin, sample button)
+│   ├── CopyButton.tsx           # Accessible one-click copy button
+│   └── LiveAnnouncer.tsx        # Polite aria-live announcement region
+└── tools/
+    ├── JsonTool.tsx             # FR-01
+    ├── RegexTool.tsx            # FR-02
+    ├── CodecTool.tsx            # FR-03 (Base64 & URL)
+    ├── TimestampTool.tsx        # FR-03 (Unix <-> ISO/Local)
+    ├── JwtTool.tsx              # FR-03 (JWT Decoder)
+    ├── CaseConverterTool.tsx    # FR-04 (Naming & Case Converter)
+    ├── TextDiffCounterTool.tsx  # FR-04 (Line Diff & Word/Char/Byte Counter)
+    └── UuidGeneratorTool.tsx    # FR-04 (UUID v4 Generator)
+```

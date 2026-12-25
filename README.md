@@ -1,88 +1,86 @@
-# Looping — Habit & Workflow Loop Tracker
+# Looping Toolbox
 
-**Looping** is a modern, accessible, and fast Habit & Workflow Loop Tracker built with React, TypeScript, Vite, and Express. Track recurring engineering workflows and daily habits, log check-ins, build streaks, and monitor completion progress with safe local atomic JSON persistence.
+A clean, fast, accessible, **100% client-side** web-based developer & productivity micro-tools suite. Every transformation runs locally in your browser—zero payloads, tokens, or text inputs ever leave your machine.
+
+---
+
+## SDLC Documentation
+
+This project was designed and built following classic SDLC stages:
+
+1. **Requirements Analysis (PRD)**: [`docs/requirements.md`](./docs/requirements.md)
+2. **System Architecture & Design**: [`docs/architecture.md`](./docs/architecture.md)
+3. **Implementation**: Modular React 19 + TypeScript 5 + Vite 6 workbench (`src/`)
+4. **Testing & Quality Verification**: Automated Vitest + React Testing Library suite (`tests/`) and static security lint (`scripts/lint-security.mjs`)
+
+---
 
 ## Features
 
-- **Loop & Task Management**: Create, edit, archive/restore, and delete recurring workflow loops and habits with title, description, category (`Engineering`, `Focus`, `Health`, `Learning`, `Operations`, `Personal`), cadence (`Daily`, `Weekdays`, `Weekly`), and priority (`High`, `Medium`, `Low`).
-- **Progress & Streak Tracking**: Interactive check-in toggles with automatic current & longest streak calculation (respecting daily, weekday-only, and ISO weekly cadences), 7-day activity indicators, completion rate progress bars, and dashboard summary cards.
-- **Filtering, Search & Views**: Instant keyword search, status tabs (`Active`, `Pending`, `Completed`, `Archived`, `All`), category and priority filters, and sorting by priority, streak, recently updated, or title.
-- **Persistence & REST API**: Lightweight Express backend with serialized, atomic temp-file + `rename` JSON storage (`data/loops.json`) and initial sample loops on first launch.
-- **Accessibility & Security**:
-  - Semantic HTML landmarks (`<header>`, `<main>`, `<footer>`), skip-to-content link, keyboard-accessible modal dialogs, visible `:focus-visible` outlines, labeled form controls, and ARIA live regions (`role="status"` / `role="alert"`).
-  - Strict input validation & sanitization, security headers (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), safe JSON payload limits, and clean error handling without leaking internals.
+### Core Micro-Tools (FR-01 – FR-04)
+- **JSON Formatter & Diff**: Format (2 or 4 spaces), minify, sort keys, validate with exact line/column error details, and compare two JSON documents side-by-side or inline.
+- **Regex Tester**: Real-time safe JSX match highlighting, numbered & named capture groups, toggleable flags (`g`, `i`, `m`, `s`), common presets, and ReDoS-safe pattern/runtime guards.
+- **Base64 & URL Codec**: UTF-8 safe Base64 (standard & RFC 4648 URL-safe) and percent-encoded URL encoding/decoding.
+- **Timestamp Converter**: Bidirectional Unix seconds/milliseconds ↔ ISO 8601 UTC & local date/time conversion with relative time display.
+- **JWT Decoder**: Local Base64URL decoding of header, payload, and `iat`/`nbf`/`exp` claims with a prominent notice that **signatures are NOT verified**.
+- **Case & Naming Converter**: Instant conversion across `camelCase`, `snake_case`, `PascalCase`, `kebab-case`, `CONSTANT_CASE`, and `Title Case`.
+- **Text Diff & Counter**: LCS line-by-line text diff alongside real-time word, character, line, and UTF-8 byte counters.
+- **UUID v4 Generator**: Cryptographically random RFC 4122 v4 UUIDs (1–20 at a time, uppercase/lowercase, one-click copy).
 
-## Documentation (SDLC)
+### Workbench UX (FR-05)
+- **Tool Sidebar & Quick Search**: Filter tools by name, category, or keywords (`Cmd+K` / `Ctrl+K`).
+- **Pinned Favorites**: Pin frequently used tools to the top of the sidebar (persisted in `localStorage`).
+- **One-Click Copy & Live Announcements**: Every output provides instant copy with polite `aria-live` status updates.
+- **Sample Data**: One-click "Load Sample" button in every tool.
+- **Light & Dark Themes**: Accessible WCAG 2.2 AA contrast in both themes, persisted in `localStorage`.
 
-This project follows the classic SDLC structure with concise design documentation in `docs/`:
+---
 
-- **[Requirements Analysis / PRD (`docs/requirements.md`)](docs/requirements.md)** — Target users, core user stories, functional requirements, non-functional requirements (accessibility, performance, security), and out-of-scope items.
-- **[System Architecture & Design (`docs/architecture.md`)](docs/architecture.md)** — Tech stack, component architecture, data model, REST API contract, state & atomic persistence design, and security/a11y/performance design decisions.
-
-## Project Structure
-
-```text
-docs/
-  requirements.md       # Requirements Analysis / PRD
-  architecture.md       # System Architecture & Design
-src/
-  shared/               # Pure TypeScript domain types, streak engine, validation
-  client/               # React 19 + Vite UI components, API client, semantic CSS
-server/                 # Express REST API, security middleware, atomic JSON store
-tests/                  # Vitest unit, Supertest API integration, and RTL UI tests
-.github/workflows/      # CI pipeline (typecheck, test, build)
-```
-
-## Quick Start
+## Getting Started
 
 ### Prerequisites
+- **Node.js** `>= 20.0.0`
+- **npm** `>= 10.0.0`
 
-- Node.js `>= 20` (tested on Node 22)
-- npm `>= 10`
-
-### Installation
-
+### Install Dependencies
 ```bash
 npm install
 ```
 
-### Development Mode
-
-Runs both the Express API server (port `3001`) and the Vite dev server (port `5173`, proxying `/api` to `3001`):
-
+### Run Development Server
 ```bash
 npm run dev
 ```
+Open `http://localhost:5173` in your browser.
 
-Open [http://localhost:5173](http://localhost:5173) in your browser.
-
-### Production Build & Run
-
+### Build for Production
 ```bash
 npm run build
-npm start
+npm run preview
 ```
 
-The production server serves both the REST API and the built frontend on `http://localhost:3001` (configurable via `PORT`, `HOST`, `DATA_FILE`, and `SEED_DATA=false`).
+---
 
-## Scripts
+## Quality & Testing Commands
 
-| Command | Description |
-| --- | --- |
-| `npm run dev` | Run backend API and Vite frontend together in watch mode |
-| `npm run build` | Build frontend (`dist/client`) and compile backend (`dist/server`) |
-| `npm start` | Start production server from `dist/` |
-| `npm run typecheck` | Run strict TypeScript checks across client, server, and tests |
-| `npm test` | Run unit, API integration, and UI tests via Vitest |
+```bash
+# Strict TypeScript type-checking
+npm run typecheck
 
-## API Endpoints
+# Type-check + static security lint (blocks innerHTML, eval, new Function, fetch)
+npm run lint
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/health` | Health check |
-| `GET` | `/api/loops` | List loops with optional `search`, `status`, `category`, `priority`, `sort`, `date` query params + summary `stats` |
-| `GET` | `/api/loops/:id` | Fetch a single loop by ID |
-| `POST` | `/api/loops` | Create a new loop |
-| `PATCH` | `/api/loops/:id` | Update loop fields or toggle `archived` |
-| `POST` | `/api/loops/:id/toggle` | Toggle check-in completion for `{ date?: "YYYY-MM-DD" }` |
-| `DELETE` | `/api/loops/:id` | Permanently delete a loop |
+# Run unit & component integration tests
+npm test
+
+# Watch mode for tests
+npm run test:watch
+```
+
+---
+
+## Security & Accessibility Highlights
+
+- **100% Client-Side**: Zero external API calls or telemetry; user tool inputs are never stored or transmitted.
+- **Strict XSS Prevention**: Zero `innerHTML` or `dangerouslySetInnerHTML`; enforced automatically by `npm run lint`.
+- **WCAG 2.2 AA**: Semantic landmarks (`<header>`, `<nav>`, `<main>`), skip-to-content link, `:focus-visible` rings, keyboard shortcuts, labeled form controls, and >= 4.5:1 contrast in both light and dark themes.
