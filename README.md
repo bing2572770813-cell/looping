@@ -12,6 +12,27 @@
   - Semantic HTML landmarks (`<header>`, `<main>`, `<footer>`), skip-to-content link, keyboard-accessible modal dialogs, visible `:focus-visible` outlines, labeled form controls, and ARIA live regions (`role="status"` / `role="alert"`).
   - Strict input validation & sanitization, security headers (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), safe JSON payload limits, and clean error handling without leaking internals.
 
+## Documentation (SDLC)
+
+This project follows the classic SDLC structure with concise design documentation in `docs/`:
+
+- **[Requirements Analysis / PRD (`docs/requirements.md`)](docs/requirements.md)** — Target users, core user stories, functional requirements, non-functional requirements (accessibility, performance, security), and out-of-scope items.
+- **[System Architecture & Design (`docs/architecture.md`)](docs/architecture.md)** — Tech stack, component architecture, data model, REST API contract, state & atomic persistence design, and security/a11y/performance design decisions.
+
+## Project Structure
+
+```text
+docs/
+  requirements.md       # Requirements Analysis / PRD
+  architecture.md       # System Architecture & Design
+src/
+  shared/               # Pure TypeScript domain types, streak engine, validation
+  client/               # React 19 + Vite UI components, API client, semantic CSS
+server/                 # Express REST API, security middleware, atomic JSON store
+tests/                  # Vitest unit, Supertest API integration, and RTL UI tests
+.github/workflows/      # CI pipeline (typecheck, test, build)
+```
+
 ## Quick Start
 
 ### Prerequisites
